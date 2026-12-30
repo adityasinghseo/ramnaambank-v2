@@ -22,22 +22,9 @@ const CartSync = () => {
         // Let's assume AuthContext might load it... or we just save local changes to server.
 
         const timeoutId = setTimeout(() => {
-            // Save cart items to user meta
-            // WC REST API allows updating meta_data
-            const cartJson = JSON.stringify(items);
-
-            // Check if we need to update? 
-            // Ideally we only update if changed.
-
             updateCustomer(user.id, {
-                meta_data: [
-                    {
-                        key: 'ram_bank_saved_cart',
-                        value: cartJson
-                    }
-                ]
-            } as any).catch(err => console.error("Failed to sync cart", err));
-
+                saved_cart: items,
+            }).catch(err => console.error("Failed to sync cart", err));
         }, 2000); // 2 second debounce
 
         return () => clearTimeout(timeoutId);

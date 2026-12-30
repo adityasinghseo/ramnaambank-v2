@@ -138,15 +138,6 @@ const Header = () => {
               </span>
             </div>
           </div>
-
-          {/* Right link to certificate */}
-          <Link
-            to="/about#certificate"
-            className="shrink-0 inline-flex items-center gap-1 text-[11px] md:text-xs text-amber-200 hover:text-white transition-colors underline-offset-2 hover:underline ml-2"
-          >
-            <span>{language === "english" ? "Certificate" : "प्रमाण पत्र"}</span>
-            <ExternalLink className="w-3 h-3" />
-          </Link>
         </div>
       </div>
 

@@ -24,11 +24,11 @@ const TermsOfService = () => {
                     <p>
                         {language === 'english' ? (
                             <>
-                                Welcome to <strong>{t.header.organizationName}</strong>. By accessing or using our website <strong>shriramnaambank.com</strong>, you agree to comply with and be bound by the following Terms of Service ("Terms"). Please read them carefully.
+                                Welcome to <strong>{t.header.organizationName}</strong>. By accessing or using our website <strong>ramnaam.in</strong>, you agree to comply with and be bound by the following Terms of Service ("Terms"). Please read them carefully.
                             </>
                         ) : (
                             <>
-                                <strong>{t.header.organizationName}</strong> में आपका स्वागत है। हमारी वेबसाइट <strong>shriramnaambank.com</strong> तक पहुँचने या उसका उपयोग करने के लिए, आप निम्नलिखित सेवा की शर्तों ("शर्तें") का पालन करने और उनसे बाध्य होने के लिए सहमत हैं। कृपया उन्हें ध्यान से पढ़ें।
+                                <strong>{t.header.organizationName}</strong> में आपका स्वागत है। हमारी वेबसाइट <strong>ramnaam.in</strong> तक पहुँचने या उसका उपयोग करने के लिए, आप निम्नलिखित सेवा की शर्तों ("शर्तें") का पालन करने और उनसे बाध्य होने के लिए सहमत हैं। कृपया उन्हें ध्यान से पढ़ें।
                             </>
                         )}
                     </p>

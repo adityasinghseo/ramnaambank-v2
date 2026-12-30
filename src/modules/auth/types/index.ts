@@ -1,5 +1,5 @@
 export interface User {
-    id: number;
+    id: string;
     email: string;
     first_name: string;
     last_name: string;
@@ -7,6 +7,7 @@ export interface User {
     billing?: Address;
     shipping?: Address;
     avatar_url?: string;
+    saved_cart?: any[];
     meta_data?: any[];
 }
 
@@ -59,4 +60,7 @@ export interface Order {
     total: string;
     line_items: OrderItem[];
     currency: string;
+    is_paid?: boolean;
+    transaction_id?: string | null;
+    notes?: string | null;
 }

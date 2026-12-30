@@ -14,7 +14,7 @@ interface SEOProps {
     type?: string;
 }
 
-const BASE_URL = "https://shriramnaambank.com";
+const BASE_URL = "https://ramnaam.in";
 
 const SEO = ({
     title,

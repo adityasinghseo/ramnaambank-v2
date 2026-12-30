@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Heart, BookHeart, HandCoins, Landmark } from "lucide-react";
-import daanQR from "@/assets/daan-kare.webp";
+import daanQR from "@/assets/donation-qr-indusind.jpg";
 import { useLanguage } from "@/contexts/LanguageContext";
 
 const Donation = () => {
@@ -115,10 +115,11 @@ const Donation = () => {
                     <h3 className="text-2xl text-secondary font-bold">
                       {language === 'english' ? "🏦 Bank Details" : "🏦 बैंक विवरण"}
                     </h3>
-                    <p><strong>{language === 'english' ? "Bank:" : "बैंक:"}</strong> JANA SMALL FINANCE BANK</p>
-                    <p><strong>{language === 'english' ? "Account Name:" : "खाता नाम:"}</strong> {language === 'english' ? "Shri Ram Naam World Bank Committee" : "श्री राम नाम विश्व बैंक समिति"}</p>
-                    <p><strong>{language === 'english' ? "Account No.:" : "खाता संख्या:"}</strong> 2141214121412141</p>
-                    <p><strong>{language === 'english' ? "IFSC Code:" : "IFSC कोड:"}</strong> JSFB0004616</p>
+                    <p><strong>{language === 'english' ? "Bank:" : "बैंक:"}</strong> IndusInd Bank</p>
+                    <p><strong>{language === 'english' ? "Account Name:" : "खाता नाम:"}</strong> {language === 'english' ? "Shri Ram Naam Vishwa Bank Samiti" : "श्री राम नाम विश्व बैंक समिति"}</p>
+                    <p><strong>{language === 'english' ? "Account No.:" : "खाता संख्या:"}</strong> 251214214214</p>
+                    <p><strong>{language === 'english' ? "IFSC Code:" : "IFSC कोड:"}</strong> INDB0000761</p>
+                    <p><strong>{language === 'english' ? "UPI ID:" : "UPI आईडी:"}</strong> pos.5392682@indus</p>
                     <p><strong>{language === 'english' ? "Note:" : "नोट:"}</strong> {language === 'english' ? "Every donation is eligible for tax exemption under Section 80G." : "आपका प्रत्येक दान धारा 80G के अंतर्गत कर छूट योग्य है।"}</p>
                   </div>
 

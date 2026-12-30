@@ -1,104 +1,155 @@
-import axios from 'axios';
-import { LoginCredentials, SignupData, User, AuthResponse } from '../types';
+import { supabase } from '@/lib/supabase';
+import { LoginCredentials, SignupData, User } from '../types';
 
-const WP_API_URL = import.meta.env.VITE_WP_API; // Needed for JWT Auth
-const WC_API_URL = import.meta.env.VITE_WC_API;
-const CONSUMER_KEY = import.meta.env.VITE_WC_CONSUMER_KEY;
-const CONSUMER_SECRET = import.meta.env.VITE_WC_CONSUMER_SECRET;
-
-const api = axios.create({
-    baseURL: WC_API_URL,
+const mapProfileToUser = (profile: any, fallbackEmail = ''): User => ({
+  id: profile.id,
+  email: profile.email || fallbackEmail,
+  first_name: profile.first_name || '',
+  last_name: profile.last_name || '',
+  username: profile.username || '',
+  billing: profile.billing && Object.keys(profile.billing).length > 0 ? profile.billing : undefined,
+  shipping: profile.shipping && Object.keys(profile.shipping).length > 0 ? profile.shipping : undefined,
+  saved_cart: Array.isArray(profile.saved_cart) ? profile.saved_cart : [],
 });
 
-// For JWT Auth (Plugin required on WP)
-const wpApi = axios.create({
-    baseURL: WP_API_URL,
-});
+export const getUserProfile = async (userId: string, fallbackEmail = ''): Promise<User | null> => {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (error) {
+    console.error('Error fetching profile:', error);
+    return null;
+  }
+
+  if (!data) {
+    return {
+      id: userId,
+      email: fallbackEmail,
+      first_name: '',
+      last_name: '',
+      username: fallbackEmail.split('@')[0] || '',
+    };
+  }
+
+  return mapProfileToUser(data, fallbackEmail);
+};
 
 export const login = async (credentials: LoginCredentials): Promise<{ token: string; user: User }> => {
-    try {
-        // 1. Get Token
-        const { data: authData } = await wpApi.post<AuthResponse>('/jwt-auth/v1/token', credentials);
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: credentials.username.trim(),
+    password: credentials.password,
+  });
 
-        // 2. Get User Details
-        const user = await getCustomerByEmail(authData.user_email);
+  if (error || !data.user) {
+    throw error || new Error('Login failed');
+  }
 
-        if (!user) {
-            throw new Error('User found in WP but no Customer record in WC.');
-        }
+  const profile = await getUserProfile(data.user.id, data.user.email || '');
 
-        return {
-            token: authData.token,
-            user,
-        };
-    } catch (error) {
-        console.error('Login failed:', error);
-        throw error;
-    }
+  return {
+    token: data.session?.access_token || '',
+    user: profile || {
+      id: data.user.id,
+      email: data.user.email || '',
+      first_name: '',
+      last_name: '',
+      username: data.user.email?.split('@')[0] || '',
+    },
+  };
 };
 
-export const signup = async (data: SignupData): Promise<User> => {
-    try {
-        const response = await api.post('/customers', data, {
-            params: {
-                consumer_key: CONSUMER_KEY,
-                consumer_secret: CONSUMER_SECRET,
-            },
-        });
-        return response.data;
-    } catch (error) {
-        console.error('Signup failed:', error);
-        throw error;
-    }
+export const loginWithGoogle = async (redirectPath = '/profile') => {
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo: `${window.location.origin}${redirectPath}`,
+    },
+  });
+  if (error) {
+    throw error;
+  }
 };
 
-export const getCustomerByEmail = async (email: string): Promise<User | null> => {
-    try {
-        const response = await api.get('/customers', {
-            params: {
-                email,
-                role: 'all',
-                consumer_key: CONSUMER_KEY,
-                consumer_secret: CONSUMER_SECRET,
-            },
-        });
-
-        if (response.data && response.data.length > 0) {
-            return response.data[0];
-        }
-        return null;
-    } catch (error) {
-        console.error('Error fetching customer:', error);
-        throw error;
-    }
+export const syncMyOrders = async () => {
+  try {
+    await supabase.rpc('sync_my_orders');
+  } catch (err) {
+    console.warn('Order sync skipped:', err);
+  }
 };
 
-export const getCustomerById = async (id: number): Promise<User> => {
-    try {
-        const response = await api.get(`/customers/${id}`, {
-            params: {
-                consumer_key: CONSUMER_KEY,
-                consumer_secret: CONSUMER_SECRET,
-            },
-        });
-        return response.data;
-    } catch (error) {
-        console.error('Error fetching customer:', error);
-        throw error;
-    }
+export const signup = async (data: SignupData): Promise<{ user: User; hasSession: boolean }> => {
+  const { data: authData, error } = await supabase.auth.signUp({
+    email: data.email.trim(),
+    password: data.password || '',
+    options: {
+      data: {
+        first_name: data.first_name,
+        last_name: data.last_name,
+        username: data.username || data.email.split('@')[0],
+      },
+    },
+  });
+
+  if (error || !authData.user) {
+    throw error || new Error('Signup failed');
+  }
+
+  // Prevent duplicate user confusion if email already exists (e.g. via Google Login)
+  if (Array.isArray(authData.user.identities) && authData.user.identities.length === 0) {
+    throw new Error('An account with this email already exists. Please sign in or use Continue with Google.');
+  }
+
+  const profile = await getUserProfile(authData.user.id, authData.user.email || data.email);
+  const user: User = profile || {
+    id: authData.user.id,
+    email: authData.user.email || data.email,
+    first_name: data.first_name,
+    last_name: data.last_name,
+    username: data.username || data.email.split('@')[0],
+  };
+
+  return { user, hasSession: Boolean(authData.session) };
 };
 
-export const updateCustomer = async (id: number, data: Partial<User>): Promise<User> => {
-    try {
-        const response = await api.put(`/customers/${id}`, data, {
-            params: {
-                consumer_key: CONSUMER_KEY,
-                consumer_secret: CONSUMER_SECRET,
-            },
-        });
-        return response.data;
-    } catch (error) {
-        console.error('Error updating customer:', error);
-        throw error;
-    }
-}
+export const logout = async () => {
+  await supabase.auth.signOut();
+};
+
+export const resetPassword = async (email: string) => {
+  const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+    redirectTo: `${window.location.origin}/login`,
+  });
+  if (error) {
+    throw error;
+  }
+};
+
+export const updateCustomer = async (id: string, data: Partial<User>): Promise<User> => {
+  const payload: Record<string, any> = {
+    updated_at: new Date().toISOString(),
+  };
+
+  if (data.first_name !== undefined) payload.first_name = data.first_name;
+  if (data.last_name !== undefined) payload.last_name = data.last_name;
+  if (data.billing !== undefined) payload.billing = data.billing;
+  if (data.shipping !== undefined) payload.shipping = data.shipping;
+  if (data.saved_cart !== undefined) payload.saved_cart = data.saved_cart;
+
+  const { data: updated, error } = await supabase
+    .from('profiles')
+    .update(payload)
+    .eq('id', id)
+    .select('*')
+    .single();
+
+  if (error) {
+    console.error('Error updating profile:', error);
+    throw error;
+  }
+
+  return mapProfileToUser(updated);
+};

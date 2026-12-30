@@ -1,86 +1,112 @@
-import axios from 'axios';
+import { supabase } from '@/lib/supabase';
 
-// WordPress API URL for Posts (e.g. from admin.shriramnaambank.com/wp-json/wp/v2/posts)
-const WP_API_URL = import.meta.env.VITE_WP_API;
-
-// Type definition for a Blog Post
 export interface BlogPost {
-    id: number;
-    date: string;
-    slug: string;
-    link: string;
-    title: {
-        rendered: string;
-    };
-    content: {
-        rendered: string;
-        protected: boolean;
-    };
-    excerpt: {
-        rendered: string;
-        protected: boolean;
-    };
-    _embedded?: {
-        'wp:featuredmedia'?: Array<{
-            source_url: string;
-            alt_text?: string;
-        }>;
-        'author'?: Array<{
-            name: string;
-            link: string;
-        }>;
-    };
+  id: number;
+  date: string;
+  slug: string;
+  link: string;
+  title: {
+    rendered: string;
+  };
+  content: {
+    rendered: string;
+    protected: boolean;
+  };
+  excerpt: {
+    rendered: string;
+    protected: boolean;
+  };
+  _embedded?: {
+    'wp:featuredmedia'?: Array<{
+      source_url: string;
+      alt_text?: string;
+    }>;
+    author?: Array<{
+      name: string;
+      link: string;
+    }>;
+  };
 }
 
-const isDev = import.meta.env.MODE === 'development';
-const apiBaseUrl = isDev ? '/api-wp' : WP_API_URL + '/wp/v2';
+interface SupabasePostRow {
+  id: number;
+  title: string;
+  slug: string;
+  excerpt: string | null;
+  content: string;
+  featured_image_url: string | null;
+  author_name: string | null;
+  language: 'hindi' | 'english';
+  published_at: string;
+}
 
-const api = axios.create({
-    baseURL: apiBaseUrl,
+const mapPost = (row: SupabasePostRow): BlogPost => ({
+  id: row.id,
+  date: row.published_at,
+  slug: row.slug,
+  link: `/news/${row.slug}`,
+  title: {
+    rendered: row.title,
+  },
+  content: {
+    rendered: row.content || '',
+    protected: false,
+  },
+  excerpt: {
+    rendered: row.excerpt || '',
+    protected: false,
+  },
+  _embedded: {
+    'wp:featuredmedia': row.featured_image_url
+      ? [{ source_url: row.featured_image_url, alt_text: row.title }]
+      : undefined,
+    author: row.author_name
+      ? [{ name: row.author_name, link: '' }]
+      : undefined,
+  },
 });
 
-// Fetch Latest Blog Posts
-export const fetchPosts = async (page = 1, perPage = 10, lang?: string): Promise<BlogPost[]> => {
-    try {
-        const params: any = {
-            page,
-            per_page: perPage,
-            _embed: true, // Crucial to get featured image and author details
-            status: 'publish',
-        };
+export const fetchPosts = async (
+  page = 1,
+  perPage = 10,
+  lang?: string
+): Promise<BlogPost[]> => {
+  const from = (page - 1) * perPage;
+  const to = from + perPage - 1;
 
-        if (lang) {
-            params.lang = lang === 'hindi' ? 'hi' : 'en';
-        }
+  let query = supabase
+    .from('posts')
+    .select('*')
+    .eq('status', 'publish')
+    .order('published_at', { ascending: false })
+    .range(from, to);
 
-        const endpoint = isDev ? '/posts' : '/posts'; 
-        // Wait, if it's WP_API_URL + '/wp/v2' as base, it should be just '/posts'. Let me adjust above!
-        
-        const response = await api.get('/posts', {
-            params,
-        });
-        return response.data;
-    } catch (error) {
-        console.error('Error fetching blog posts:', error);
-        throw error;
-    }
+  if (lang === 'english' || lang === 'hindi') {
+    query = query.eq('language', lang);
+  }
+
+  const { data, error } = await query;
+
+  if (error) {
+    console.error('Error fetching blog posts from Supabase:', error);
+    throw error;
+  }
+
+  return (data || []).map((row) => mapPost(row as SupabasePostRow));
 };
 
-// Fetch Single Post by Slug
 export const fetchPostBySlug = async (slug: string): Promise<BlogPost | null> => {
-    try {
-        const response = await api.get('/posts', {
-            params: {
-                slug,
-                _embed: true,
-            },
-        });
-        if (response.data && response.data.length > 0) {
-            return response.data[0];
-        }
-        return null; // Not found
-    } catch (error) {
-        console.error('Error fetching post by slug:', error);
-        throw error;
-    }
+  const { data, error } = await supabase
+    .from('posts')
+    .select('*')
+    .eq('slug', slug)
+    .eq('status', 'publish')
+    .maybeSingle();
+
+  if (error) {
+    console.error('Error fetching post by slug from Supabase:', error);
+    throw error;
+  }
+
+  return data ? mapPost(data as SupabasePostRow) : null;
 };

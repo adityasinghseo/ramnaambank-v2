@@ -1,124 +1,99 @@
-import axios from 'axios';
+import { supabase } from '@/lib/supabase';
 import { OrderPayload } from '../types';
-
-const WC_API_URL = import.meta.env.VITE_WC_API;
-const CONSUMER_KEY = import.meta.env.VITE_WC_CONSUMER_KEY;
-const CONSUMER_SECRET = import.meta.env.VITE_WC_CONSUMER_SECRET;
-
-// Use Proxy URL in development to bypass CORS
-const isDev = import.meta.env.MODE === 'development';
-const apiBaseUrl = isDev ? '/api-wc' : WC_API_URL;
-
-const api = axios.create({
-    baseURL: apiBaseUrl,
-});
+import { Order } from '@/modules/auth/types';
 
 export const createOrder = async (orderData: OrderPayload) => {
-    try {
-        const response = await api.post('/orders', orderData, {
-            params: {
-                consumer_key: CONSUMER_KEY,
-                consumer_secret: CONSUMER_SECRET,
-            },
-        });
-        return response.data;
-    } catch (error) {
-        console.error('Error creating order:', error);
-        throw error;
-    }
+  const { data, error } = await supabase.rpc('create_checkout_order', {
+    p_billing: orderData.billing,
+    p_shipping: orderData.shipping,
+    p_items: orderData.line_items,
+    p_payment_method: orderData.payment_method || 'razorpay',
+    p_payment_method_title: orderData.payment_method_title || 'Online Payment',
+  });
+
+  if (error) {
+    console.error('Error creating order in Supabase:', error);
+    throw error;
+  }
+
+  return data as { id: number; total: string; currency: string; status: string };
 };
 
 export const verifyPayment = async (orderId: number, paymentId: string) => {
-    if (!orderId) {
-        throw new Error("Invalid order ID: " + orderId);
-    }
-    console.log(`Verifying payment for Order ID: ${orderId}, Payment ID: ${paymentId}`);
+  if (!orderId) {
+    throw new Error('Invalid order ID: ' + orderId);
+  }
 
-    try {
-        // Step 1: Update Status (Priority)
-        // We use POST instead of PUT to avoid strict CORS/Firewall issues with PUT methods
-        console.log(`Sending POST (Update) request to: /orders/${orderId}`);
-        const updateResponse = await api.post(`/orders/${orderId}`, {
-            status: 'processing',
-            transaction_id: paymentId,
-            set_paid: true
-        }, {
-            params: {
-                consumer_key: CONSUMER_KEY,
-                consumer_secret: CONSUMER_SECRET,
-            },
-        });
+  const { data, error } = await supabase.rpc('mark_order_paid', {
+    p_order_id: orderId,
+    p_payment_id: paymentId,
+  });
 
-        // Step 2: Add Note (Optional, catch error inside so it doesn't fail the whole flow)
-        try {
-            await api.post(`/orders/${orderId}/notes`, {
-                note: `Payment Successful via Razorpay. Payment ID: ${paymentId}`
-            }, {
-                params: {
-                    consumer_key: CONSUMER_KEY,
-                    consumer_secret: CONSUMER_SECRET,
-                },
-            });
-        } catch (noteError) {
-            console.warn("Failed to add order note, but order status updated:", noteError);
-        }
+  if (error) {
+    console.error('Error verifying payment in Supabase:', error);
+    throw error;
+  }
 
-        return updateResponse.data;
-    } catch (error) {
-        console.error('Error verifying payment:', error);
-        throw error;
-    }
+  return data;
 };
 
-export const getOrdersByCustomer = async (customerId: number, email?: string) => {
-    try {
-        const baseParams = {
-            per_page: 50,
-            status: 'any',
-            consumer_key: CONSUMER_KEY,
-            consumer_secret: CONSUMER_SECRET,
-            _t: new Date().getTime(), // Cache buster
-        };
+export const markOrderFailed = async (orderId: number, reason: string) => {
+  if (!orderId) return;
+  const { error } = await supabase.rpc('mark_order_failed', {
+    p_order_id: orderId,
+    p_reason: reason || 'Payment failed',
+  });
+  if (error) {
+    console.warn('Error marking order failed:', error);
+  }
+};
 
-        const requests = [
-            api.get('/orders', {
-                params: {
-                    ...baseParams,
-                    customer: customerId,
-                },
-            })
-        ];
+export const getOrdersByCustomer = async (
+  _customerId: string | number,
+  _email?: string
+): Promise<Order[]> => {
+  const { data, error } = await supabase
+    .from('orders')
+    .select(`
+      id,
+      status,
+      created_at,
+      total,
+      currency,
+      is_paid,
+      transaction_id,
+      notes,
+      order_items (
+        id,
+        product_id,
+        product_name,
+        quantity,
+        total
+      )
+    `)
+    .order('created_at', { ascending: false })
+    .limit(50);
 
-        // If email is provided, also search for orders by email (handles guest orders)
-        if (email) {
-            requests.push(
-                api.get('/orders', {
-                    params: {
-                        ...baseParams,
-                        search: email,
-                    },
-                })
-            );
-        }
+  if (error) {
+    console.error('Error fetching customer orders from Supabase:', error);
+    throw error;
+  }
 
-        const responses = await Promise.all(requests);
-
-        // Combine all orders from all responses
-        const allOrders = responses.flatMap(response => response.data);
-
-        // Deduplicate orders by ID
-        const uniqueOrdersMap = new Map();
-        allOrders.forEach((order: any) => {
-            uniqueOrdersMap.set(order.id, order);
-        });
-
-        // Convert map back to array and sort by date (newest first)
-        return Array.from(uniqueOrdersMap.values()).sort((a: any, b: any) =>
-            new Date(b.date_created).getTime() - new Date(a.date_created).getTime()
-        );
-
-    } catch (error) {
-        console.error('Error fetching customer orders:', error);
-        throw error;
-    }
+  return (data || []).map((order: any) => ({
+    id: order.id,
+    status: order.status,
+    date_created: order.created_at,
+    total: String(order.total ?? '0.00'),
+    currency: order.currency || 'INR',
+    is_paid: order.is_paid,
+    transaction_id: order.transaction_id,
+    notes: order.notes,
+    line_items: (order.order_items || []).map((item: any) => ({
+      id: item.id,
+      name: item.product_name,
+      product_id: item.product_id || 0,
+      quantity: item.quantity,
+      total: String(item.total ?? '0.00'),
+    })),
+  }));
 };

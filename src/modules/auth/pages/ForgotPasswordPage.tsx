@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Loader2, ArrowLeft, Mail } from "lucide-react";
 import { Helmet } from "react-helmet-async";
-import axios from "axios";
+import { resetPassword } from "../services/authService";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,18 +42,13 @@ const ForgotPasswordPage = () => {
     const onSubmit = async (data: FormData) => {
         setIsSubmitting(true);
         try {
-            // We will use a standard WP endpoint or custom one. 
-            // Using the WP Lost Password endpoint is tricky in headless without a plugin.
-            // So we will assume the user adds the custom snippet we provide.
-            await axios.post(`${import.meta.env.VITE_WP_API}/rambank/v1/reset-password`, {
-                email: data.email
-            });
+            await resetPassword(data.email);
 
             setIsSent(true);
             toast.success("Password reset link sent to your email!");
         } catch (error: any) {
             console.error(error);
-            const msg = error.response?.data?.message || "Something went wrong. Please try again.";
+            const msg = error.message || "Something went wrong. Please try again.";
             toast.error(msg);
         } finally {
             setIsSubmitting(false);

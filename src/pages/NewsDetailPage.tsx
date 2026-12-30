@@ -1,22 +1,44 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import SEO from "@/components/SEO";
 import { Loader2, Calendar } from "lucide-react";
 import { format } from "date-fns";
 import { fetchPostBySlug, BlogPost } from "@/modules/shop/services/blogService";
+import { useLanguage } from "@/contexts/LanguageContext";
 
 const NewsDetailPage = () => {
     const { slug } = useParams();
+    const navigate = useNavigate();
+    const { language } = useLanguage();
     const [news, setNews] = useState<BlogPost | null>(null);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
         const fetchNewsDetail = async () => {
             if (!slug) return;
+            setLoading(true);
             try {
-                const data = await fetchPostBySlug(slug);
+                // If user toggled language while on a -hi / -en paired post, switch to the matching language slug if it exists
+                let targetSlug = slug;
+                if (language === "english" && slug.endsWith("-hi")) {
+                    const enSlug = slug.replace(/-hi$/, "-en");
+                    const enPost = await fetchPostBySlug(enSlug);
+                    if (enPost) {
+                        navigate(`/news/${enSlug}`, { replace: true });
+                        return;
+                    }
+                } else if (language === "hindi" && slug.endsWith("-en")) {
+                    const hiSlug = slug.replace(/-en$/, "-hi");
+                    const hiPost = await fetchPostBySlug(hiSlug);
+                    if (hiPost) {
+                        navigate(`/news/${hiSlug}`, { replace: true });
+                        return;
+                    }
+                }
+
+                const data = await fetchPostBySlug(targetSlug);
                 setNews(data);
             } catch (error) {
                 console.error("Error fetching news detail:", error);
@@ -26,7 +48,7 @@ const NewsDetailPage = () => {
         };
 
         fetchNewsDetail();
-    }, [slug]);
+    }, [slug, language, navigate]);
 
     // Helper to get featured image
     const getFeaturedImage = (post: BlogPost) => {

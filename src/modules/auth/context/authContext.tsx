@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { User, LoginCredentials, SignupData } from '../types';
 import * as authService from '../services/authService';
+import { supabase } from '@/lib/supabase';
 import { toast } from 'sonner';
 import { useCartStore } from '@/modules/shop/context/cartStore';
 
@@ -9,6 +10,7 @@ interface AuthContextType {
     isLoading: boolean;
     isAuthenticated: boolean;
     login: (credentials: LoginCredentials) => Promise<void>;
+    loginWithGoogle: (redirectPath?: string) => Promise<void>;
     signup: (data: SignupData) => Promise<void>;
     logout: () => void;
     updateProfile: (data: Partial<User>) => Promise<void>;
@@ -21,70 +23,96 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const [isLoading, setIsLoading] = useState<boolean>(true);
 
     useEffect(() => {
-        // Hydrate user from localStorage
-        const storedUser = localStorage.getItem('user');
-        if (storedUser) {
+        let mounted = true;
+
+        const initSession = async () => {
             try {
-                setUser(JSON.parse(storedUser));
-            } catch (e) {
-                console.error("Failed to parse user from local storage", e);
-                localStorage.removeItem('user');
+                const { data: { session } } = await supabase.auth.getSession();
+                if (session?.user && mounted) {
+                    await authService.syncMyOrders();
+                    const profile = await authService.getUserProfile(
+                        session.user.id,
+                        session.user.email || ''
+                    );
+                    if (mounted) setUser(profile);
+                }
+            } catch (err) {
+                console.error('Failed to restore Supabase session:', err);
+            } finally {
+                if (mounted) setIsLoading(false);
             }
-        }
-        setIsLoading(false);
+        };
+
+        initSession();
+
+        const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+            if (!mounted) return;
+            if (event === 'SIGNED_OUT' || !session?.user) {
+                setUser(null);
+            } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+                if (event === 'SIGNED_IN') {
+                    await authService.syncMyOrders();
+                }
+                const profile = await authService.getUserProfile(
+                    session.user.id,
+                    session.user.email || ''
+                );
+                if (mounted) setUser(profile);
+            }
+        });
+
+        return () => {
+            mounted = false;
+            subscription.unsubscribe();
+        };
     }, []);
 
     const login = async (credentials: LoginCredentials) => {
         setIsLoading(true);
         try {
-            const { user } = await authService.login(credentials);
-            setUser(user);
-            localStorage.setItem('user', JSON.stringify(user));
-            // Store token if needed: localStorage.setItem('token', token);
+            const { user: loggedInUser } = await authService.login(credentials);
+            await authService.syncMyOrders();
+            setUser(loggedInUser);
             toast.success("Welcome back!");
 
-            // Attempt to restore cart
-            const savedCartMeta = user.meta_data?.find((m: any) => m.key === 'ram_bank_saved_cart');
-            if (savedCartMeta) {
-                try {
-                    const savedItems = JSON.parse(savedCartMeta.value);
-                    if (Array.isArray(savedItems) && savedItems.length > 0) {
-                        const { restoreCart } = useCartStore.getState();
-                        restoreCart(savedItems);
-                    }
-                } catch (err) {
-                    console.error("Failed to restore cart", err);
-                }
+            if (Array.isArray(loggedInUser.saved_cart) && loggedInUser.saved_cart.length > 0) {
+                const { restoreCart } = useCartStore.getState();
+                restoreCart(loggedInUser.saved_cart);
             }
         } catch (error: any) {
             console.error(error);
-            const msg = error.response?.data?.message || "Login failed. Please check your credentials.";
-            // Clean up HTML tags from WP error messages if any
-            const cleanMsg = msg.replace(/<[^>]*>?/gm, '');
-            toast.error(cleanMsg);
+            const msg = error.message || "Login failed. Please check your credentials.";
+            toast.error(msg);
             throw error;
         } finally {
             setIsLoading(false);
         }
     };
 
+    const loginWithGoogle = async (redirectPath = '/profile') => {
+        try {
+            await authService.loginWithGoogle(redirectPath);
+        } catch (error: any) {
+            toast.error(error.message || "Google sign-in failed.");
+            throw error;
+        }
+    };
+
     const signup = async (data: SignupData) => {
         setIsLoading(true);
         try {
-            const newUser = await authService.signup(data);
-            // Auto login probably requires password, but we just created user. 
-            // Depending on API, we might need them to login explicitly or we can set user state.
-            // We'll set user state assuming successful creation.
-            // Note: Without a token, we can't do authenticated requests that require one, 
-            // but our `updateCustomer` uses Consumer Keys so it's fine for now.
-            setUser(newUser);
-            localStorage.setItem('user', JSON.stringify(newUser));
-            toast.success("Account created successfully!");
+            const { user: newUser, hasSession } = await authService.signup(data);
+            if (hasSession) {
+                await authService.syncMyOrders();
+                setUser(newUser);
+                toast.success("Account created successfully!");
+            } else {
+                toast.success("Account created! Please check your email to verify, or sign in with Google.");
+            }
         } catch (error: any) {
             console.error(error);
-            const msg = error.response?.data?.message || "Signup failed.";
-            const cleanMsg = msg.replace(/<[^>]*>?/gm, '');
-            toast.error(cleanMsg); // WP returns HTML sometimes
+            const msg = error.message || "Signup failed.";
+            toast.error(msg);
             throw error;
         } finally {
             setIsLoading(false);
@@ -92,9 +120,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     };
 
     const logout = () => {
+        authService.logout().catch((err) => console.error('Logout error:', err));
         setUser(null);
-        localStorage.removeItem('user');
-        localStorage.removeItem('token');
         toast.info("Logged out successfully");
     };
 
@@ -104,7 +131,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         try {
             const updatedUser = await authService.updateCustomer(user.id, data);
             setUser(updatedUser);
-            localStorage.setItem('user', JSON.stringify(updatedUser));
             toast.success("Profile updated!");
         } catch (error) {
             toast.error("Failed to update profile.");
@@ -115,7 +141,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     };
 
     return (
-        <AuthContext.Provider value={{ user, isLoading, isAuthenticated: !!user, login, signup, logout, updateProfile }}>
+        <AuthContext.Provider value={{ user, isLoading, isAuthenticated: !!user, login, loginWithGoogle, signup, logout, updateProfile }}>
             {children}
         </AuthContext.Provider>
     );

@@ -1,4 +1,4 @@
-import teamone from "@/assets/team/sumittiwarinew.webp";
+import teamone from "@/assets/sumit-tiwari-official.jpg";
 import teamtwo from "@/assets/team/vikasgargnew.webp";
 import { useTranslation } from "@/hooks/useTranslation";
 

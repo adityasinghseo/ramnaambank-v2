@@ -35,6 +35,7 @@ const SignupPage = lazy(() => import("./modules/auth/pages/SignupPage"));
 const ProfilePage = lazy(() => import("./modules/auth/pages/ProfilePage"));
 const WishlistPage = lazy(() => import("./modules/shop/pages/WishlistPage"));
 const ForgotPasswordPage = lazy(() => import("./modules/auth/pages/ForgotPasswordPage"));
+const AdminPage = lazy(() => import("./modules/admin/pages/AdminPage"));
 const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy"));
 const TermsOfService = lazy(() => import("./pages/TermsOfService"));
 const CancellationReturnPolicy = lazy(() => import("./pages/CancellationReturnPolicy"));
@@ -122,6 +123,11 @@ const AppRoutes = () => (
           <ForgotPasswordPage />
         </Suspense>
       } />
+      <Route path="/admin" element={
+        <Suspense fallback={<div className="min-h-screen flex items-center justify-center">Loading Admin...</div>}>
+          <AdminPage />
+        </Suspense>
+      } />
 
       {/* Compliance Routes */}
       <Route path="/privacy-policy" element={
@@ -166,6 +172,18 @@ const AppRoutes = () => (
   </>
 );
 
+const FloatingWidgets = () => {
+  const { pathname } = useLocation();
+  if (pathname.startsWith('/admin')) return null;
+  return (
+    <>
+      <WhatsAppFloat />
+      <SocialSticky />
+      <ShopFloatingCart />
+    </>
+  );
+};
+
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <LanguageProvider>
@@ -175,9 +193,7 @@ const App = () => (
           <Sonner />
           <BrowserRouter>
             <AppRoutes />
-            <WhatsAppFloat />
-            <SocialSticky />
-            <ShopFloatingCart />
+            <FloatingWidgets />
             <CartSync />
           </BrowserRouter>
         </AuthProvider>

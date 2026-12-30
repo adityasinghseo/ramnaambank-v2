@@ -24,11 +24,11 @@ const PrivacyPolicy = () => {
                     <p>
                         {language === 'english' ? (
                             <>
-                                Welcome to <strong>{t.header.organizationName}</strong> ("we," "our," or "us"). We are committed to protecting your privacy and ensuring your personal information is handled in a safe and responsible manner. This Privacy Policy explains how we collect, use, and protect your information when you visit our website <strong>shriramnaambank.com</strong> (the "Site") and use our services.
+                                Welcome to <strong>{t.header.organizationName}</strong> ("we," "our," or "us"). We are committed to protecting your privacy and ensuring your personal information is handled in a safe and responsible manner. This Privacy Policy explains how we collect, use, and protect your information when you visit our website <strong>ramnaam.in</strong> (the "Site") and use our services.
                             </>
                         ) : (
                             <>
-                                <strong>{t.header.organizationName}</strong> ("हम," "हमारा," या "हमें") में आपका स्वागत है। हम आपकी गोपनीयता की रक्षा करने और यह सुनिश्चित करने के लिए प्रतिबद्ध हैं कि आपकी व्यक्तिगत जानकारी सुरक्षित और जिम्मेदार तरीके से संभाली जाए। यह गोपनीयता नीति बताती है कि जब आप हमारी वेबसाइट <strong>shriramnaambank.com</strong> (साइट) पर आते हैं और हमारी सेवाओं का उपयोग करते हैं तो हम आपकी जानकारी कैसे एकत्र, उपयोग और संरक्षित करते हैं।
+                                <strong>{t.header.organizationName}</strong> ("हम," "हमारा," या "हमें") में आपका स्वागत है। हम आपकी गोपनीयता की रक्षा करने और यह सुनिश्चित करने के लिए प्रतिबद्ध हैं कि आपकी व्यक्तिगत जानकारी सुरक्षित और जिम्मेदार तरीके से संभाली जाए। यह गोपनीयता नीति बताती है कि जब आप हमारी वेबसाइट <strong>ramnaam.in</strong> (साइट) पर आते हैं और हमारी सेवाओं का उपयोग करते हैं तो हम आपकी जानकारी कैसे एकत्र, उपयोग और संरक्षित करते हैं।
                             </>
                         )}
                     </p>

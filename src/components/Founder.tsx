@@ -1,5 +1,5 @@
 import { Card } from "./ui/card";
-import founderImage from "@/assets/rambaba.png";
+import founderImage from "@/assets/rambaba-official.jpg";
 import { useTranslation } from "@/hooks/useTranslation";
 
 const Founder = () => {
@@ -23,7 +23,7 @@ const Founder = () => {
                   <img
                     src={founderImage}
                     alt={t.founder.imageAlt}
-                    className="rounded-xl shadow-lg w-full h-auto object-cover"
+                    className="rounded-xl shadow-lg w-full h-auto object-cover object-top"
                   />
                   <div className="absolute -bottom-4 -right-4 w-24 h-24 bg-primary/10 rounded-full -z-10"></div>
                 </div>

@@ -10,7 +10,9 @@ import { useEffect } from "react";
 
 import { useAuth } from "@/modules/auth/context/authContext";
 import { useCartStore } from "@/modules/shop/context/cartStore";
-import { createOrder, verifyPayment } from "../services/orderService";
+import { createOrder, verifyPayment, markOrderFailed } from "../services/orderService";
+import { supabase } from "@/lib/supabase";
+import { sendOrderPlacedEmails, sendOrderFailedEmails } from "@/lib/email";
 import { CheckoutFormData } from "../types";
 import { BillingForm } from "../components/BillingForm";
 import { OrderSummary } from "../components/OrderSummary";
@@ -36,7 +38,7 @@ import { useTranslation } from "@/hooks/useTranslation";
 const CheckoutPage = () => {
     const navigate = useNavigate();
     const { items, clearCart } = useCartStore();
-    const { user } = useAuth();
+    const { user, loginWithGoogle, updateProfile } = useAuth();
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [paymentMethod, setPaymentMethod] = useState<'cod' | 'online'>('online');
     const { language } = useLanguage();
@@ -81,6 +83,22 @@ const CheckoutPage = () => {
         setIsSubmitting(true);
 
         try {
+            // Auto-save billing/shipping address for logged-in users so next checkout is 1-click
+            if (user) {
+                const addr = {
+                    first_name: data.firstName,
+                    last_name: data.lastName,
+                    address_1: data.address,
+                    city: data.city,
+                    state: data.state,
+                    postcode: data.pincode,
+                    country: "IN",
+                    email: data.email,
+                    phone: data.phone,
+                };
+                updateProfile({ billing: addr, shipping: addr }).catch(() => {});
+            }
+
             // 1. Create Order (Status: Pending Payment)
             // We set 'set_paid' to false for both scenarios initially.
             // For COD, the backend might handle status, but 'pending' is safe.
@@ -98,15 +116,35 @@ const CheckoutPage = () => {
             }
 
             if (paymentMethod === 'online') {
+                // Create a real Razorpay Order ID via Supabase Edge Function using Admin-configured credentials
+                const { data: rzpOrderData, error: rzpOrderErr } = await supabase.functions.invoke('create-razorpay-order', {
+                    body: {
+                        amount: parseFloat(response.total),
+                        receipt: `order_${response.id}`,
+                    },
+                });
+
+                if (rzpOrderErr || !rzpOrderData?.order_id || !rzpOrderData?.key_id) {
+                    const errMsg = rzpOrderData?.error || rzpOrderErr?.message || 'Razorpay configuration error. Please check keys in Admin.';
+                    toast.error(errMsg);
+                    setIsSubmitting(false);
+                    return;
+                }
+
                 // Initialize Razorpay
                 const options = {
-                    key: import.meta.env.VITE_RAZORPAY_KEY_ID,
-                    amount: response.total ? Math.round(parseFloat(response.total) * 100) : 0, // Amount in paise
+                    key: rzpOrderData.key_id,
+                    amount: rzpOrderData.amount,
                     currency: "INR",
                     name: "Shri Ram Naam Vishwa Bank",
                     description: `Order #${response.id}`,
-                    image: "/logo.png", // Ensure you have a logo at this path or use a remote URL
-                    order_id: "", // We are not creating a Razorpay Order ID from backend yet to keep it simple, but recommended for production.
+                    image: "/android-chrome-192x192.png",
+                    order_id: rzpOrderData.order_id,
+                    modal: {
+                        ondismiss: () => {
+                            setIsSubmitting(false);
+                        },
+                    },
 
                     handler: async function (razorpayResponse: any) {
                         // Verify and Update Order in WooCommerce (using 'response' from outer scope which is the WC Order)
@@ -115,6 +153,22 @@ const CheckoutPage = () => {
                         try {
                             const paymentId = razorpayResponse.razorpay_payment_id;
                             await verifyPayment(response.id, paymentId);
+
+                            // Send order confirmation emails to Admin & Customer (non-blocking)
+                            sendOrderPlacedEmails({
+                                orderId: response.id,
+                                customerName: `${data.firstName} ${data.lastName}`.trim(),
+                                customerEmail: data.email,
+                                customerPhone: data.phone,
+                                address: `${data.address}, ${data.city}, ${data.state} - ${data.pincode}`,
+                                items: items.map((i) => ({
+                                    name: i.name,
+                                    quantity: i.quantity,
+                                    price: i.price,
+                                })),
+                                total: response.total,
+                                paymentId,
+                            }).catch((e) => console.warn("Order email notification warning:", e));
 
                             toast.success("Payment Successful! Order placed.", { id: toastId });
                             clearCart();
@@ -140,6 +194,9 @@ const CheckoutPage = () => {
 
                 // Load Razorpay Script dynamically if not present
                 const loadRazorpay = () => {
+                    if ((window as any).Razorpay) {
+                        return Promise.resolve(true);
+                    }
                     return new Promise((resolve) => {
                         const script = document.createElement("script");
                         script.src = "https://checkout.razorpay.com/v1/checkout.js";
@@ -157,8 +214,24 @@ const CheckoutPage = () => {
                 }
 
                 const rzp1 = new (window as any).Razorpay(options);
-                rzp1.on('payment.failed', function (response: any) {
-                    toast.error(`Payment Failed: ${response.error.description}`);
+                rzp1.on('payment.failed', function (failEvent: any) {
+                    const reason = failEvent?.error?.description || failEvent?.error?.reason || 'Payment declined';
+                    markOrderFailed(response.id, reason).catch(() => {});
+                    sendOrderFailedEmails({
+                        orderId: response.id,
+                        customerName: `${data.firstName} ${data.lastName}`.trim(),
+                        customerEmail: data.email,
+                        customerPhone: data.phone,
+                        items: items.map((i) => ({
+                            name: i.name,
+                            quantity: i.quantity,
+                            price: i.price,
+                        })),
+                        total: response.total,
+                        reason,
+                    }).catch((e) => console.warn("Failed payment email warning:", e));
+
+                    toast.error(`Payment Failed: ${reason}. Your selected items are still in your cart — you can retry anytime.`);
                     setIsSubmitting(false);
                 });
 
@@ -221,9 +294,45 @@ const CheckoutPage = () => {
             </Helmet>
             <Header />
             <main className="flex-grow container mx-auto px-4 py-8">
-                <h1 className="text-3xl font-bold mb-8 text-center text-primary-800">
+                <h1 className="text-3xl font-bold mb-6 text-center text-primary-800">
                     {language === 'english' ? "Checkout" : "चेकआउट"}
                 </h1>
+
+                {!user ? (
+                    <div className="mb-6 p-4 rounded-xl border border-primary/20 bg-primary/5 flex flex-col sm:flex-row items-center justify-between gap-4">
+                        <div className="text-sm text-gray-700 text-center sm:text-left">
+                            <p className="font-semibold text-gray-900">
+                                {language === 'english' ? "Fast Checkout with Google" : "Google से तेज़ चेकआउट करें"}
+                            </p>
+                            <p className="text-xs text-gray-600">
+                                {language === 'english'
+                                    ? "Sign in to auto-fill your name, email, saved address, and track all your orders."
+                                    : "अपना नाम, ईमेल और पता ऑटो-फिल करने और ऑर्डर ट्रैक करने के लिए साइन इन करें।"}
+                            </p>
+                        </div>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            className="bg-white gap-2 shrink-0"
+                            onClick={() => loginWithGoogle('/checkout')}
+                        >
+                            <svg className="h-4 w-4" viewBox="0 0 24 24">
+                                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+                            </svg>
+                            Continue with Google
+                        </Button>
+                    </div>
+                ) : (
+                    <div className="mb-6 px-4 py-2.5 rounded-lg border border-green-200 bg-green-50 text-xs sm:text-sm text-green-800 flex items-center justify-between">
+                        <span>
+                            {language === 'english' ? "Signed in as" : "लॉग इन ईमेल:"}{" "}
+                            <strong>{user.email}</strong> — {language === 'english' ? "just verify your mobile number & address below." : "बस अपना मोबाइल नंबर और पता जांचें।"}
+                        </span>
+                    </div>
+                )}
 
                 <Form {...form}>
                     <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
