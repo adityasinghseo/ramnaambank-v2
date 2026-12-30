@@ -17,6 +17,7 @@ export interface AdminProduct {
   category_slug: string;
   stock_status: 'instock' | 'outofstock';
   status: 'publish' | 'draft';
+  sort_order?: number;
   created_at?: string;
 }
 
@@ -102,7 +103,8 @@ export const fetchAdminProducts = async (): Promise<AdminProduct[]> => {
   const { data, error } = await supabase
     .from('products')
     .select('*')
-    .order('created_at', { ascending: false });
+    .order('sort_order', { ascending: true })
+    .order('id', { ascending: true });
   if (error) throw error;
   return (data || []) as AdminProduct[];
 };
@@ -127,6 +129,7 @@ export const upsertProduct = async (product: AdminProduct): Promise<AdminProduct
       .replace(/^-|-$/g, '') || 'uncategorized',
     stock_status: product.stock_status,
     status: product.status,
+    sort_order: product.sort_order !== undefined && product.sort_order !== null ? Number(product.sort_order) : 999,
   };
 
   if (product.id) {

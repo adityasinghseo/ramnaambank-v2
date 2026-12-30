@@ -71,7 +71,8 @@ export const fetchProducts = async (
     .from('products')
     .select('*', { count: 'exact' })
     .eq('status', 'publish')
-    .order('created_at', { ascending: false })
+    .order('sort_order', { ascending: true })
+    .order('id', { ascending: true })
     .range(from, to);
 
   if (error) {

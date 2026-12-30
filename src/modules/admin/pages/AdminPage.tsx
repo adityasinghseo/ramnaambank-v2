@@ -87,6 +87,7 @@ const emptyProduct: AdminProduct = {
   category_slug: 'uncategorized',
   stock_status: 'instock',
   status: 'publish',
+  sort_order: 999,
 };
 
 const emptyPost: AdminPost = {
@@ -171,6 +172,7 @@ export default function AdminPage() {
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
   const [orderNotesDraft, setOrderNotesDraft] = useState<Record<number, string>>({});
+  const [priorityDraft, setPriorityDraft] = useState<Record<number, string>>({});
   const [userSearch, setUserSearch] = useState('');
   const [productSearch, setProductSearch] = useState('');
 
@@ -235,6 +237,11 @@ export default function AdminPage() {
         notesMap[o.id] = o.notes || '';
       });
       setOrderNotesDraft(notesMap);
+      const prioMap: Record<number, string> = {};
+      prods.forEach((p) => {
+        if (p.id) prioMap[p.id] = String(p.sort_order ?? 999);
+      });
+      setPriorityDraft(prioMap);
     } catch (err: any) {
       toast.error(err.message || 'Failed to load admin data');
     } finally {
@@ -472,6 +479,24 @@ export default function AdminPage() {
       toast.success(`${product.name} marked ${nextStock === 'instock' ? 'In Stock' : 'Out of Stock'}`);
     } catch (err: any) {
       toast.error(err.message || 'Failed to update stock');
+    }
+  };
+
+  const handleSavePriority = async (product: AdminProduct) => {
+    if (!product.id) return;
+    const raw = priorityDraft[product.id] ?? String(product.sort_order ?? 999);
+    const nextPriority = Math.max(1, parseInt(raw, 10) || 999);
+    try {
+      const updated = await upsertProduct({ ...product, sort_order: nextPriority });
+      setProducts((prev) =>
+        prev
+          .map((p) => (p.id === updated.id ? updated : p))
+          .sort((a, b) => (a.sort_order ?? 999) - (b.sort_order ?? 999) || (a.id ?? 0) - (b.id ?? 0))
+      );
+      setPriorityDraft((prev) => ({ ...prev, [product.id!]: String(nextPriority) }));
+      toast.success(`Priority set to #${nextPriority} for ${product.name}`);
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update priority');
     }
   };
 
@@ -1055,25 +1080,54 @@ export default function AdminPage() {
                           </div>
                         </div>
                       </div>
-                      <div className="flex justify-end gap-2 pt-2 border-t">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setEditingProduct({ ...product });
-                            setProductModalOpen(true);
-                          }}
-                        >
-                          <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="text-red-600"
-                          onClick={() => handleDeleteProduct(product.id)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs text-gray-500">Priority:</span>
+                          <Input
+                            type="number"
+                            min={1}
+                            className="h-7 w-16 text-xs px-2"
+                            value={product.id ? (priorityDraft[product.id] ?? String(product.sort_order ?? 999)) : '999'}
+                            onChange={(e) =>
+                              product.id &&
+                              setPriorityDraft((prev) => ({ ...prev, [product.id!]: e.target.value }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleSavePriority(product);
+                              }
+                            }}
+                          />
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-xs"
+                            onClick={() => handleSavePriority(product)}
+                          >
+                            Set
+                          </Button>
+                        </div>
+                        <div className="flex gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setEditingProduct({ ...product });
+                              setProductModalOpen(true);
+                            }}
+                          >
+                            <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-red-600"
+                            onClick={() => handleDeleteProduct(product.id)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -1251,6 +1305,20 @@ export default function AdminPage() {
                       ...editingProduct,
                       price: Number(e.target.value),
                       regular_price: Number(e.target.value),
+                    })
+                  }
+                />
+              </div>
+              <div>
+                <label className="text-sm font-medium block mb-1">Display Priority (1 = First on Shop)</label>
+                <Input
+                  type="number"
+                  min={1}
+                  value={editingProduct.sort_order ?? 999}
+                  onChange={(e) =>
+                    setEditingProduct({
+                      ...editingProduct,
+                      sort_order: Math.max(1, Number(e.target.value) || 999),
                     })
                   }
                 />
